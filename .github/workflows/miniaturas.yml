@@ -1,0 +1,50 @@
+name: Miniaturas al subir fotos
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'img_productos/**'
+      - '.github/workflows/miniaturas.yml'
+      - '.github/scripts/miniaturas.cjs'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+concurrency:
+  group: miniaturas-productos
+  cancel-in-progress: false
+
+jobs:
+  generar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Preparar miniaturas WebP
+        run: |
+          npm install --prefix "$RUNNER_TEMP/mini" --no-save --ignore-scripts --no-audit --no-fund sharp@0.35.5
+          export NODE_PATH="$RUNNER_TEMP/mini/node_modules"
+          node --test .github/scripts/miniaturas.test.cjs
+          node .github/scripts/miniaturas.cjs
+      - name: Publicar únicamente miniaturas
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add -- miniaturas
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name 'paratuhogar-images-bot'
+          git config user.email 'images-bot@users.noreply.github.com'
+          git commit -m 'Actualizar miniaturas WebP para el catálogo'
+          gh auth setup-git
+          for intento in 1 2 3; do
+            git fetch origin main
+            git rebase origin/main
+            if git push origin HEAD:main; then exit 0; fi
+          done
+          exit 1
